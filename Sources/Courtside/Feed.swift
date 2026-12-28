@@ -39,21 +39,25 @@ struct Game:Identifiable {
     let away,home:Team
     let year,period:Int
     let clock:Double
-    let neutral:Bool
+    let key:Int
+    let neutral,regular:Bool;let venueID:String
     init?(_ row:J){
         let c=row["competitions"].first, teams=c["competitors"].list, st=row["status"]
         guard let a=teams.first(where:{$0["homeAway"].str=="away"}),let h=teams.first(where:{$0["homeAway"].str=="home"}) else{return nil}
         away=Team(a);home=Team(h);id=row["id"].str;date=row["date"].str
         state=st["type"]["state"].str;year=row["season"]["year"].n
         period=st["period"].n;clock=st["clock"].val
+        venueID=c["venue"]["id"].str
+        regular=row["season"]["type"].n==2 && c["type"]["abbreviation"].str != "CC" && !c["notes"].list.contains{$0["headline"].str.contains("Cup Championship")}
         neutral=c["neutralSite"].yes;venue=c["venue"]["fullName"].str
         let stamp=ISO8601DateFormatter().date(from:date.replacingOccurrences(of:"Z",with:date.count==17 ? ":00Z":"Z"))
+        key=stamp.map{Int(dayKey($0)) ?? 0} ?? 0
         label=state=="pre" && st["type"]["name"].str=="STATUS_SCHEDULED" ? (stamp?.formatted(date:.abbreviated,time:.shortened) ?? date) : st["type"]["shortDetail"].str
     }
 }
 struct Line {
     let id,name:String
-    let pts,reb,ast,three:Int
+    let pts,reb,ast,three,minutes,fouls:Int
 }
 func players(_ data:J,_ team:String)->[Line] {
     guard let box=data["boxscore"]["players"].list.first(where:{$0["team"]["id"].str==team}) else{return []}
@@ -65,22 +69,27 @@ func players(_ data:J,_ team:String)->[Line] {
             return Int(values[i].str.components(separatedBy:"-")[0]) ?? 0
         }
         guard !row["didNotPlay"].yes,!values.isEmpty,get("MIN")>0 || get("PTS")>0 else{return nil}
-        return Line(id:a["id"].str,name:a["displayName"].str,pts:get("PTS"),reb:get("REB"),ast:get("AST"),three:get("3PT"))
+        return Line(id:a["id"].str,name:a["displayName"].str,pts:get("PTS"),reb:get("REB"),ast:get("AST"),three:get("3PT"),minutes:get("MIN"),fouls:get("PF"))
     }
 }
 struct Form {
+    var whistles=[Whistle]()
+    var finals=[ResultRow]()
     var scores=[(Double,Double)]()
     var ids=[String]()
     var logs=[String:[Line]]()
     var first=[String:Int]()
     var windows=[0,0,0,0,0]
+    var boxes=0
     var samples=0
     var back=false
     var offense:Double {scores.reduce(0){$0+$1.0}/Double(max(1,scores.count))}
     var defense:Double {scores.reduce(0){$0+$1.1}/Double(max(1,scores.count))}
     mutating func add(_ data:J,team:String){
+        if let w=Whistle.finished(data){whistles.append(w)}
         let lines=players(data,team)
         guard !lines.isEmpty else{return}
+        boxes+=1
         for l in lines {logs[l.id,default:[]].append(l)}
         if let play=data["plays"].list.first(where:{$0["scoringPlay"].yes && $0["scoreValue"].n>0}),play["period"]["number"].n==1 {
             samples+=1
@@ -96,8 +105,9 @@ struct Form {
     }
 }
 actor Feed {
+    nonisolated let local:Bool
     let fixture:((String)throws->Data)?
-    init(fixture:((String)throws->Data)?=nil){self.fixture=fixture}
+    init(fixture:((String)throws->Data)?=nil){self.fixture=fixture;local=fixture != nil}
     var cache=[String:J]()
     func get(_ path:String,keep:Bool=false) async throws->J {
         if let hit=cache[path]{return hit}
@@ -118,6 +128,16 @@ actor Feed {
         var f=Form()
         let schedule=try await get("teams/\(t.id)/schedule?season=\(g.year)")
         let events=schedule["events"].list.filter{$0["date"].str<g.date && $0["competitions"].first["status"]["type"]["completed"].yes}.sorted{$0["date"].str>$1["date"].str}
+        for e in events {
+            let c=e["competitions"].first
+            let teams=c["competitors"].list
+            if let time=stamp(e["date"].str),let day=Int(dayKey(time)),day>20261226,
+               let a=teams.first(where:{$0["homeAway"].str=="away"}),let h=teams.first(where:{$0["homeAway"].str=="home"}),
+               a["score"]["value"].n>0,h["score"]["value"].n>0,
+               !c["notes"].list.contains(where:{$0["headline"].str.contains("Cup Championship")}) {
+                f.finals.append(ResultRow(date:day,season:g.year,id:e["id"].str,away:a["id"].str,home:h["id"].str,a:a["score"]["value"].n,h:h["score"]["value"].n,neutral:c["neutralSite"].yes,pace:0,crew:[]))
+            }
+        }
         for e in events.prefix(15) {
             let teams=e["competitions"].first["competitors"].list
             guard let a=teams.first(where:{$0["id"].str==t.id}),let b=teams.first(where:{$0["id"].str != t.id}) else{continue}

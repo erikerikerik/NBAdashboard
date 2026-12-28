@@ -17,14 +17,18 @@ struct Report:View {
             Text(g.away.name+" at "+g.home.name).font(.system(size:25,weight:.bold,design:.rounded)).minimumScaleFactor(0.75)
             Text(g.venue+"    /    "+(g.state=="pre" ? "" : s.date.formatted(date:.abbreviated,time:.omitted)+"    /    ")+g.label).foregroundStyle(dim)
             if actual || (s.live && g.state != "pre") {scoreboard}
-            if !s.away.scores.isEmpty && !s.home.scores.isEmpty {
+            if let m=s.model(g) {
                 if s.live && g.state=="in" {forecast(true)}
                 forecast(false)
-                trends
+                breakdown(m)
+                if s.crew {OfficialPanel(s:s,g:g,printing:printing)}
+                let isLive=s.live && g.state=="in"
+                Outlook(p:Projection(s.prediction(g,m),g,s.summary,isLive),game:g,actual:actual,live:isLive)
+                if !s.away.scores.isEmpty && !s.home.scores.isEmpty {trends}
                 if !s.away.logs.isEmpty || !s.home.logs.isEmpty {scorers}
             } else if s.notice.isEmpty {Text("No prior regular-season scores available.").card()}
             context
-            Text("Fieldline NBA 1.0   •   ESPN data may be delayed. Estimates are experimental. Player rates describe past games.").font(.caption).foregroundStyle(dim)
+            Text("Fieldline NBA 1.1   •   ESPN data may be delayed. Estimates are experimental. Player rates describe past games.").font(.caption).foregroundStyle(dim)
         }.monospacedDigit()
     }
     var scoreboard:some View {
@@ -42,13 +46,22 @@ struct Report:View {
                     Text("\(t.score)").font(.title.bold())
                 }
             }
+            if actual {
+                let playersAtRisk=[g.away,g.home].flatMap{players(s.summary,$0.id)}.filter{$0.fouls>=4}
+                if !playersAtRisk.isEmpty {
+                    Text("Foul watch    "+playersAtRisk.map{"\($0.name)  \($0.fouls) PF"}.joined(separator:"   •   ")).font(.callout)
+                }
+                if let count=possessions(s.summary){Text("Estimated possessions played    "+num(count)+" per team")}
+            }
             if actual,let first=s.summary["plays"].list.first(where:{$0["scoringPlay"].yes && $0["scoreValue"].n>0}){
                 Text("First points   •   Q\(first["period"]["number"].n)  \(first["clock"]["displayValue"].str)   \(first["text"].str)")
             }
         }.foregroundStyle(actual ? .orange:lime).card()
     }
     func forecast(_ live:Bool)->some View {
-        let p=Projection(s.away,s.home,g,live)
+        let prior=s.model(g).map{s.prediction(g,$0)} ?? Estimate(a:110,h:110,pace:100)
+        let p=Projection(prior,g,s.summary,live)
+        let goldPick = !live && s.isGold(g)
         let odds=s.summary["pickcenter"].first
         let total=odds["overUnder"].val,spread=odds["spread"].val
         return VStack(spacing:11){
@@ -67,6 +80,12 @@ struct Report:View {
             GeometryReader{geo in
                 ZStack(alignment:.leading){lime;sky.frame(width:geo.size.width*p.win)}.clipShape(Capsule())
             }.frame(height:9)
+            if goldPick {
+                Label("Gold  •  Same 70%+ favorite in full and 3-season ratings  •  Adaptive agrees",systemImage:"sparkles").foregroundStyle(gold).font(.caption.bold())
+            }
+            if live {
+                Text("Every \(g.interval)s   •   \(num(g.seconds*prior.pace/2880)) estimated possessions left per team   •   \(g.period>4 ? "Overtime":"Regulation")").foregroundStyle(dim)
+            }
             if total>0 {
                 HStack {
                     Text("Over "+num(total)+"    "+pct(Projection.chance(p.a+p.h-total,18*p.sd)))
@@ -76,6 +95,36 @@ struct Report:View {
                     Text("ESPN lines  •  "+odds["provider"]["name"].str).foregroundStyle(dim)
                 }.font(.callout)
             }
+        }.card().overlay {if goldPick {EmberBorder(id:g.id,printing:printing).id(g.id)}}
+    }
+    func breakdown(_ m:Panel)->some View {
+        let full=m.pick(.all,s.trial,s.refAdjust),recent=m.pick(.three,s.trial,s.refAdjust)
+        let base=m.pick(s.mode,false,false)
+        return VStack(alignment:.leading,spacing:9){
+            HStack{
+                Text(s.mode.rawValue).bold().foregroundStyle(lime)
+                Spacer()
+                Text("Pace   "+num(base.pace)+" possessions / 48 min").foregroundStyle(dim)
+            }
+            HStack{
+                Text(g.away.abbr+" win").bold()
+                Text("3 seasons   "+pct(recent.win))
+                Text("Full   "+pct(full.win))
+                Spacer()
+                Text(num(abs(full.win-recent.win)*100)+" pp gap")
+                if full.leader != recent.leader {Text("Different favorites").foregroundStyle(sky)}
+            }
+            Text(String(format:"Home margin   •   Base %+.1f    /    Load %+.2f    /    Refs %+.2f    /    Lineup %+.2f",base.h-base.a,s.trial ? m.rest:0,s.refAdjust ? m.ref:0,s.lineupShift(g))).font(.callout)
+            if s.trial {
+                let before=m.pick(s.mode,false,s.refAdjust).shifted(s.lineupShift(g))
+                let after=s.prediction(g,m)
+                Text(g.away.abbr+" win   Load off  "+pct(before.win)+"  /  On  "+pct(after.win)).foregroundStyle(sky)
+            }
+            if s.trial {Text("Experimental schedule load   •   Back-to-back, three in four nights and four in six.").foregroundStyle(sky)}
+            if s.lineup && g.state != "post" {
+                Text("Lineup scenario   •   \(g.away.abbr) −\(num(s.penalty(s.away))) pts    /    \(g.home.abbr) −\(num(s.penalty(s.home))) pts").foregroundStyle(sky)
+                Text("Out defaults to absent. Adjust a player in Player trends. Missing production is estimated from recent scoring, capped at 9 points per team.").foregroundStyle(dim).font(.caption)
+            }
         }.card()
     }
     var trends:some View {
@@ -83,7 +132,7 @@ struct Report:View {
             Text("RECENT FORM    /    NEWEST AT RIGHT").tagText()
             form(g.away,s.away,sky)
             form(g.home,s.home,lime)
-            Text("Estimates blend scoring and points allowed, with home court and short rest (<36h). Live uses score and time remaining.").foregroundStyle(dim).font(.caption)
+            Text("Bars show points in the last 15 games. Bright bars are wins. Ratings account for opponent strength, home court and pace.").foregroundStyle(dim).font(.caption)
         }.card()
     }
     func form(_ t:Team,_ f:Form,_ color:Color)->some View {
@@ -124,7 +173,7 @@ struct Report:View {
     }
     func roster(_ t:Team,_ f:Form,_ color:Color)->some View {
         let current=players(s.summary,t.id)
-        let sorted=f.logs.values.sorted{sum($0)>sum($1)}
+        let sorted=f.logs.values.sorted{sum($0)==sum($1) ? $0[0].name<$1[0].name:sum($0)>sum($1)}
         return VStack(alignment:.leading,spacing:8){
             HStack{
                 Text(t.abbr+"   /   "+String(f.samples)+" games").foregroundStyle(color)
@@ -137,8 +186,16 @@ struct Report:View {
                 let l=rows[0]
                 HStack{
                     VStack(alignment:.leading){
-                        Text(l.name).bold()
-                        if actual,let v=current.first(where:{$0.id==l.id}){Text("\(v.pts)  /  \(v.reb)  /  \(v.ast)  /  \(v.three)").foregroundStyle(.orange).font(.caption.bold())}
+                        HStack{
+                            if s.lineup && !printing && g.state != "post" {
+                                Toggle("Absent",isOn:Binding(get:{s.missing(l.id)},set:{s.absent[l.id]=$0})).toggleStyle(.checkbox).labelsHidden().help("Mark absent")
+                            }
+                            Text(l.name).bold()
+                        }
+                        if g.state != "post" && (s.missing(l.id) || !s.status(l.id).isEmpty){
+                            Text(s.lineup && s.missing(l.id) ? "Excluded":s.status(l.id)).font(.caption).foregroundStyle(sky)
+                        }
+                        if actual,let v=current.first(where:{$0.id==l.id}){Text("\(v.pts)  /  \(v.reb)  /  \(v.ast)  /  \(v.three)   •   \(v.minutes)m   \(v.fouls) PF").foregroundStyle(.orange).font(.caption.bold())}
                     }
                     Spacer()
                     let values=stats(rows,f)
@@ -156,12 +213,6 @@ struct Report:View {
     }
     var context:some View {
         VStack(alignment:.leading,spacing:10){
-            if s.crew {
-                Text("OFFICIALS").tagText()
-                let refs=s.summary["gameInfo"]["officials"].list.map{$0["displayName"].str}
-                Text(refs.isEmpty ? "Crew unavailable":refs.joined(separator:"    •    "))
-                Divider()
-            }
             Text("INJURY REPORT").tagText()
             let groups=s.summary["injuries"].list
             if groups.flatMap({$0["injuries"].list}).isEmpty {Text("No injury entries supplied for this matchup.")}
@@ -178,7 +229,7 @@ struct Report:View {
                     }
                 }
             }
-            Text("Officials and availability are for context only. Recent player stats can include inactive players.").font(.caption).foregroundStyle(dim)
+            Text("Reports may be incomplete. Recent appearances can include unavailable players.").font(.caption).foregroundStyle(dim)
         }.card()
     }
 }
