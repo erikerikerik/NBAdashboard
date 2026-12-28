@@ -1,0 +1,141 @@
+import SwiftUI
+
+let lime=Color(red:0.79,green:0.95,blue:0.39)
+let sky=Color(red:0.39,green:0.78,blue:1)
+let ink=Color(red:0.064,green:0.078,blue:0.10)
+let panel=Color(red:0.116,green:0.14,blue:0.175)
+let dim=Color(white:0.73)
+func pct(_ p:Double)->String {String(format:"%.1f%%",100*p)}
+func num(_ p:Double)->String {String(format:"%.1f",p)}
+extension View {
+    func card()->some View {padding(16).frame(maxWidth:.infinity,alignment:.leading).background(panel,in:RoundedRectangle(cornerRadius:15))}
+    func tagText()->some View {font(.caption.bold()).tracking(1.1).foregroundStyle(dim)}
+}
+@MainActor final class Store:ObservableObject {
+    let feed:Feed
+    init(feed:Feed=Feed()){self.feed=feed}
+    @Published var date=Date()
+    @Published var games=[Game]()
+    @Published var id=""
+    @Published var live=false
+    @Published var actual=false
+    @Published var crew=true
+    @Published var all=false
+    @Published var error=""
+    @Published var notice=""
+    @Published var summary=J(NSNull())
+    @Published var away=Form(); @Published var home=Form()
+    @Published var checked:Date?
+    @Published var revision=0
+    var game:Game? {games.first{$0.id==id}}
+    func load() async {
+        notice="Loading schedule…"
+        do {
+            let rows=try await feed.games(date)
+            try Task.checkCancellation()
+            games=rows
+            if game==nil {id=rows.first(where:{$0.state=="in"})?.id ?? rows.first(where:{$0.home.abbr=="GS" || $0.away.abbr=="GS"})?.id ?? rows.first?.id ?? ""}
+            notice=rows.isEmpty ? "No games scheduled for this date.":""
+        }catch{if !Task.isCancelled {notice=error.localizedDescription}}
+    }
+    func detail(_ g:Game) async {
+        away=Form();home=Form();summary=J(NSNull());checked=nil
+        notice="Loading matchup…"
+        do {
+            async let a=feed.form(g.away,g)
+            async let h=feed.form(g.home,g)
+            let box=try? await feed.get("summary?event="+g.id)
+            let (x,y)=try await (a,h)
+            try Task.checkCancellation()
+            summary=box ?? J(NSNull());away=x;home=y;checked=Date()
+            notice="Loading recent box scores…"
+            async let a1=feed.fill(x,g.away)
+            async let h1=feed.fill(y,g.home)
+            let (u,v)=await (a1,h1)
+            try Task.checkCancellation()
+            away=u;home=v;notice=box==nil ? "Game details unavailable. Try Refresh.":""
+        }catch{if !Task.isCancelled {notice=error.localizedDescription}}
+    }
+    func poll() async {
+        while live,let g=game,g.state != "post" {
+            do {
+                try await Task.sleep(for:.seconds(30))
+                let rows=try await feed.games(date)
+                guard rows.contains(where:{$0.id==g.id}) else{throw PlayError.bad("Game unavailable")}
+                let data=try await feed.get("summary?event="+g.id)
+                try Task.checkCancellation()
+                games=rows;summary=data;checked=Date();notice=""
+            }catch{if Task.isCancelled{return};notice="Refresh failed • Showing last snapshot"}
+        }
+    }
+}
+@main struct Courtside:App {
+    @StateObject var s=Store()
+    var body:some Scene {
+        Window("Fieldline NBA",id:"nba"){
+            Root(s:s).preferredColorScheme(.dark).frame(minWidth:1010,minHeight:600)
+        }.defaultSize(width:1240,height:780)
+    }
+}
+struct Root:View {
+    @ObservedObject var s:Store
+    var body:some View {
+        HStack(spacing:0){
+            VStack(alignment:.leading,spacing:16){
+                Label("Fieldline  /  NBA",systemImage:"basketball.fill").font(.title2.bold()).foregroundStyle(lime)
+                HStack{
+                    Button {shift(-1)} label:{Image(systemName:"chevron.left")}
+                    DatePicker("Schedule",selection:$s.date,displayedComponents:.date).labelsHidden()
+                    Button {shift(1)} label:{Image(systemName:"chevron.right")}
+                }
+                HStack{Text("SCHEDULE  ·  ET").tagText();Spacer();Button("Today"){s.date=Date()}}
+                ScrollView {
+                    ForEach(s.games){g in
+                        Button {s.id=g.id} label:{
+                            VStack(alignment:.leading,spacing:6){
+                                Text(g.away.abbr+"   @   "+g.home.abbr).font(.headline)
+                                Text(g.label).font(.caption).foregroundStyle(g.state=="in" ? lime:dim)
+                            }.padding(11).frame(maxWidth:.infinity,alignment:.leading)
+                            .background(s.id==g.id ? lime.opacity(0.13):ink,in:RoundedRectangle(cornerRadius:10))
+                        }.buttonStyle(.plain)
+                    }
+                }
+                Text("ESPN  •  Local tip times").font(.caption).foregroundStyle(dim)
+            }.padding(16).frame(width:237).background(panel)
+            VStack(spacing:0){
+                HStack(spacing:16){
+                    Toggle("Live",isOn:$s.live).tint(lime)
+                    Toggle("Actual",isOn:$s.actual).tint(.orange)
+                    Toggle("Refs",isOn:$s.crew).tint(lime)
+                    Spacer()
+                    Button {s.revision+=1} label:{Image(systemName:"arrow.clockwise")}.help("Refresh schedule and matchup")
+                    Menu("JPEG"){
+                        Button("Save JPEG…"){export(false)}
+                        Button("Share JPEG…"){export(true)}
+                    }.frame(width:90).disabled(s.game==nil || s.checked==nil)
+                }.toggleStyle(.switch).padding(15)
+                Divider()
+                if !s.notice.isEmpty {Text(s.notice).foregroundStyle(dim).padding(7)}
+                if let g=s.game {
+                    ScrollView {Report(s:s,g:g,printing:false).padding(20)}.id(g.id)
+                }else{Spacer()}
+            }
+        }.background(ink).foregroundStyle(.white)
+        .task(id:"\(dayKey(s.date))-\(s.revision)"){
+            if let g=s.game, !g.date.isEmpty {s.checked=nil}
+            s.games=[]
+            await s.load()
+        }
+        .task(id:s.game?.id){if let g=s.game {await s.detail(g)}}
+        .task(id:"\(s.game?.id ?? "")-\(s.live)-\(s.revision)"){await s.poll()}
+        .alert("JPEG export",isPresented:Binding(get:{!s.error.isEmpty},set:{_ in s.error=""})){Button("OK") {s.error=""}} message:{Text(s.error)}
+    }
+    func shift(_ n:Int){s.date=Calendar.current.date(byAdding:.day,value:n,to:s.date) ?? Date()}
+    @MainActor func export(_ share:Bool){
+        guard let window=NSApp.mainWindow,let g=s.game else{return}
+        do{
+            let data=try DashboardJPEG.encode(Report(s:s,g:g,printing:true).padding(28).frame(width:1040).fixedSize(horizontal:false,vertical:true).foregroundStyle(.white).background(ink))
+            try DashboardJPEG.present(data,filename:"Fieldline-NBA-\(g.away.abbr)-at-\(g.home.abbr)-\(dayKey(s.date))-\(Int(Date().timeIntervalSince1970)).jpg",share:share,window:window,store:s)
+        }catch{s.error=error.localizedDescription}
+    }
+}
