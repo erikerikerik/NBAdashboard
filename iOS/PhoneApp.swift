@@ -8,6 +8,9 @@ import SwiftUI
 }
 struct PhoneRoot:View {
     @ObservedObject var s:Store
+    @Environment(\.scenePhase) private var phase
+    @AppStorage("lastSync") private var synced=0.0
+    @State private var opened=dayKey(Date())
     @State private var tab=0
     @State private var path=[String]()
     var body:some View {
@@ -25,6 +28,16 @@ struct PhoneRoot:View {
             if shot=="saved" {tab=1}
             if shot=="game",path.isEmpty,let g=s.game {path=[g.id]}
             #endif
+        }
+        .task(id:phase){
+            guard phase == .active else{return}
+            let today=dayKey(Date())
+            if today != opened {opened=today;s.date=Date()}
+            // Without newer results the game list and the game page disagree. Check at most every 12 hours.
+            if Date().timeIntervalSince1970-synced>12*3600 {
+                await s.syncYear(s.archive.years.first ?? 2027)
+                if s.error.isEmpty {synced=Date().timeIntervalSince1970}
+            }
         }
         .alert("Fieldline NBA",isPresented:Binding(get:{!s.error.isEmpty},set:{if !$0{s.error=""}})){Button("OK"){s.error=""}} message:{Text(s.error)}
     }
@@ -120,7 +133,7 @@ struct GamePage:View {
             if let g=s.games.first(where:{$0.id==id}) {
                 VStack(alignment:.leading,spacing:14) {
                     if !s.notice.isEmpty {Text(s.notice).font(.subheadline).foregroundStyle(dim)}
-                    if g.state != "post" {
+                    if g.state=="in" || g.state=="pre" && (stamp(g.date) ?? .distantFuture)<Date().addingTimeInterval(3600) {
                         Toggle(isOn:$s.live){Label("Live updates",systemImage:"antenna.radiowaves.left.and.right").font(.headline)}.tint(lime).card()
                     }
                     if g.state != "pre" {score(g)}
@@ -137,7 +150,7 @@ struct GamePage:View {
                 .toolbar{ToolbarItem(placement:.topBarTrailing){save(g)}}
             } else if s.notice.isEmpty {Text("Game unavailable.").padding()} else {ProgressView().padding()}
         }.background(ink).navigationBarTitleDisplayMode(.inline)
-        .task(id:"\(id)-\(s.revision)"){
+        .task(id:"\(id)-\(s.revision)-\(s.games.isEmpty)"){
             guard let g=s.games.first(where:{$0.id==id}) else{return}
             s.id=id;s.live=g.state=="in"
             await s.detail(g)
@@ -161,7 +174,7 @@ struct GamePage:View {
     func forecast(_ g:Game,_ prior:Estimate,_ live:Bool)->some View {
         let p=Projection(prior,g,s.summary,live),golden = !live && s.isGold(g)
         return VStack(alignment:.leading,spacing:12) {
-            HStack {Text(live ? "LIVE PROJECTION":"PREGAME PROJECTION").tagText();Spacer();if !live && g.state=="pre" {Text(g.label).font(.caption).foregroundStyle(dim)}}
+            HStack {Text(live ? "LIVE PROJECTION":"PROJECTED SCORE").tagText();Spacer();if !live && g.state=="pre" {Text(g.label).font(.caption).foregroundStyle(dim)}}
             HStack {
                 team(g.away.abbr,p.win,sky)
                 Spacer()

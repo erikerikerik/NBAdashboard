@@ -29,3 +29,7 @@ With All history and optional switches off, 2023–24 through 2025–26 produced
 ## Build
 
 From the project root with Xcode command line tools installed, run ./script/build_and_run.sh --build to create outputs/Fieldline NBA.app. Run swift test -c release for model checks. Set NBA_EXPORT to an absolute JPEG path to include the ESPN integration and rendering test. NBA_FIXTURES optionally selects a directory containing saved ESPN scoreboard, game summaries named by event ID and team schedules named by team ID.
+
+## iPhone
+
+An iPhone version lives in the iOS folder. See iOS/README.md to put it on TestFlight.
