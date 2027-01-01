@@ -18,7 +18,7 @@ final class SeasonTests:XCTestCase {
                     if p.confidence>=0.7{high.add(p,r)}
                     if m.golden(.all,load,refs) {
                         XCTAssertGreaterThanOrEqual(p.confidence,0.7)
-                        XCTAssertEqual(m.pick(.three,false,refs).leader,p.leader)
+                        XCTAssertGreaterThanOrEqual(m.pick(.all,false,refs).confidence,0.7)
                         gold.add(p,r)
                     }
                 }

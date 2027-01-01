@@ -28,7 +28,7 @@ struct ReplayPage:View {
                     Label("Gold selections  •  "+s.mode.rawValue,systemImage:"sparkles").foregroundStyle(gold).font(.headline)
                     stat("Gold",review(s.mode,s.trial,s.refAdjust,1))
                     stat("Any 70%+ pick",review(s.mode,s.trial,s.refAdjust,2))
-                    Text("Gold uses the same 70% favorite in the selected, full and 3-season forecasts with Adaptive agreement. Each team needs four earlier games this season.").font(.caption).foregroundStyle(dim)
+                    Text("Gold is a 70%+ favorite in both the selected and All history forecasts. Each team needs four earlier games this season.").font(.caption).foregroundStyle(dim)
                 }.card()
                 VStack(spacing:12){
                     Text("Compare the same games").font(.headline)
@@ -68,6 +68,8 @@ struct ReplayPage:View {
         }
     }
 }
+let win=Color(red:0.36,green:0.85,blue:0.52)
+let loss=Color(red:1,green:0.45,blue:0.42)
 struct PicksPage:View {
     @ObservedObject var s:Store
     var body:some View {
@@ -82,10 +84,11 @@ struct PicksPage:View {
                         if p.gold {Image(systemName:"sparkles").foregroundStyle(gold)}
                         Text(p.away+" at "+p.home+"   •   "+String(p.day)).font(.title3.bold())
                         Spacer()
-                        Text(p.correct.map{$0 ? "Win":"Loss"} ?? "Pending").foregroundStyle(lime)
+                        Text(p.correct.map{$0 ? "Win":"Loss"} ?? "Pending").bold().foregroundStyle(p.correct.map{$0 ? win:loss} ?? dim)
                     }
                     Text(p.mode+"   •   Saved "+p.stampDate.formatted()).foregroundStyle(dim)
-                    Text("\(num(p.estimate.a)) – \(num(p.estimate.h))   •   \(p.estimate.leader ? p.away:p.home) \(pct(p.estimate.confidence))")
+                    let score=wholeScore(p.estimate.a,p.estimate.h)
+                    Text("\(score.a) – \(score.h)   •   \(p.estimate.leader ? p.away:p.home) \(chance(p.estimate.confidence))")
                     if let a=p.actualA,let h=p.actualH {
                         Text("Final  \(a) – \(h)").foregroundStyle(.orange)
                         if let line=p.spread {Text("Home spread  "+num(line)+"   "+p.grade(p.estimate.h-p.estimate.a+line,Double(h-a)+line))}

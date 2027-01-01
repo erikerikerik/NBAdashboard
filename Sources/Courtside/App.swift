@@ -45,7 +45,7 @@ extension View {
     @Published var syncText=""
     @Published var loaded=""
     var locked=false
-    @Published var date=Date()
+    @Published var date=slateDay()
     @Published var games=[Game]()
     @Published var id=""
     @Published var live=false
@@ -147,7 +147,7 @@ struct Root:View {
                     DatePicker("Schedule",selection:$s.date,displayedComponents:.date).labelsHidden()
                     Button {shift(1)} label:{Image(systemName:"chevron.right")}
                 }
-                HStack{Text("SCHEDULE  ·  ET").tagText();Spacer();Button("Today"){s.date=Date()}}
+                HStack{Text("SCHEDULE  ·  ET").tagText();Spacer();Button("Today"){s.date=slateDay()}}
                 ScrollView {
                     ForEach(s.games){g in
                         Button {s.page=0;s.id=g.id} label:{
@@ -189,7 +189,7 @@ struct Root:View {
                 }
             }
         }.background(ink).foregroundStyle(.white)
-        .task(id:"\(dayKey(s.date))-\(s.revision)"){
+        .task(id:"\(pickedKey(s.date))-\(s.revision)"){
             if let g=s.game, !g.date.isEmpty {s.checked=nil}
             s.games=[];s.engine=nil
             await s.load()
@@ -198,12 +198,12 @@ struct Root:View {
         .task(id:"\(s.game?.id ?? "")-\(s.live)-\(s.revision)"){await s.poll()}
         .alert("Fieldline NBA",isPresented:Binding(get:{!s.error.isEmpty},set:{_ in s.error=""})){Button("OK") {s.error=""}} message:{Text(s.error)}
     }
-    func shift(_ n:Int){s.date=Calendar.current.date(byAdding:.day,value:n,to:s.date) ?? Date()}
+    func shift(_ n:Int){s.date=Calendar.current.date(byAdding:.day,value:n,to:s.date) ?? slateDay()}
     @MainActor func export(_ share:Bool){
         guard let window=NSApp.mainWindow,let g=s.game else{return}
         do{
             let data=try DashboardJPEG.encode(Report(s:s,g:g,printing:true).padding(28).frame(width:1040).fixedSize(horizontal:false,vertical:true).foregroundStyle(.white).background(ink))
-            try DashboardJPEG.present(data,filename:"Fieldline-NBA-\(g.away.abbr)-at-\(g.home.abbr)-\(dayKey(s.date))-\(Int(Date().timeIntervalSince1970)).jpg",share:share,window:window,store:s)
+            try DashboardJPEG.present(data,filename:"Fieldline-NBA-\(g.away.abbr)-at-\(g.home.abbr)-\(pickedKey(s.date))-\(Int(Date().timeIntervalSince1970)).jpg",share:share,window:window,store:s)
         }catch{s.error=error.localizedDescription}
     }
 }
