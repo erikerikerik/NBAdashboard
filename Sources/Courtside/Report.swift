@@ -123,11 +123,10 @@ struct Report:View {
                 ZStack(alignment:.leading){lime;sky.frame(width:geo.size.width*p.win)}.clipShape(Capsule())
             }.frame(height:9)
             if !live {
-                PointsBar(title:"PREDICTED POINTS",away:(g.away.abbr,quarterSplit(p.a),sky),home:(g.home.abbr,quarterSplit(p.h),lime)).padding(.top,6)
+                ScoreLine(a:p.a,h:p.h,final:actual && g.state=="post" ? (g.away.score,g.home.score):nil).padding(.top,6)
                 if actual && !g.away.quarters.isEmpty && !g.home.quarters.isEmpty {
                     PointsBar(title:g.state=="post" ? "ACTUAL POINTS":"ACTUAL POINTS SO FAR",away:(g.away.abbr,g.away.quarters,.orange),home:(g.home.abbr,g.home.quarters,ember))
                 }
-                Text("Predicted quarters divide the projected score by the league's usual scoring pattern. They are not separate forecasts.").font(.caption).foregroundStyle(dim).frame(maxWidth:.infinity,alignment:.leading)
             }
             if goldPick {
                 Label("Gold  •  70%+ favorite  •  Both teams have played 4+ games",systemImage:"sparkles").foregroundStyle(gold).font(.caption.bold())
@@ -284,20 +283,40 @@ struct Report:View {
 }
 
 func periodName(_ i:Int)->String {i<4 ? "Q\(i+1)":i==4 ? "OT":"OT\(i-3)"}
-// League scoring by quarter, 1,230 games in 2025–26. The model forecasts full games only.
-func quarterSplit(_ score:Double)->[Int] {
-    let parts=[0.2552,0.2502,0.2541,0.2405].map{$0*score}
-    var whole=parts.map{Int($0)}
-    // Hand out the leftover points so the quarters add up to the rounded score.
-    let order=parts.indices.sorted{parts[$0]-Double(whole[$0])>parts[$1]-Double(whole[$1])}
-    for i in order.prefix(max(0,Int(score.rounded())-whole.reduce(0,+))) {whole[i]+=1}
-    return whole
+struct ScoreLine:View {
+    let a,h:Double
+    let final:(a:Int,h:Int)?
+    var body:some View {
+        VStack(alignment:.leading,spacing:6){
+            Text("PROJECTED SCORE").tagText()
+            GeometryReader{geo in
+                let w=geo.size.width,meet=w*a/max(1,a+h)
+                ZStack(alignment:.topLeading){
+                    Text(num(a)+" – "+num(h)).font(.headline).fixedSize().position(x:meet,y:10)
+                    HStack(spacing:0){sky.frame(width:meet);lime}.frame(height:12).clipShape(Capsule()).offset(y:26)
+                    Rectangle().fill(.white).frame(width:2,height:18).offset(x:meet-1,y:23)
+                    if let final {
+                        let landed=w*Double(final.a)/Double(max(1,final.a+final.h))
+                        Capsule().fill(.orange).frame(width:5,height:26).overlay(Capsule().stroke(ink,lineWidth:1)).offset(x:landed-2.5,y:19)
+                        Text("Final  \(final.a) – \(final.h)").font(.headline).foregroundStyle(.orange).fixedSize().position(x:landed,y:58)
+                    }
+                }
+            }.frame(height:final==nil ? 42:68)
+        }.accessibilityElement(children:.ignore)
+        .accessibilityLabel("Projected score \(num(a)) to \(num(h))"+(final.map{". Final \($0.a) to \($0.h)"} ?? ""))
+    }
 }
 struct PointsBar:View {
     let title:String
     let away,home:(name:String,points:[Int],color:Color)
     static let gap=3.0
-    static func widths(_ points:[Int],_ room:Double)->[Double] {
+    // Each team gets its true share of the line, so the meeting point matches ScoreLine above it.
+    static func widths(_ away:[Int],_ home:[Int],_ room:Double)->[Double] {
+        let a=away.reduce(0,+),h=home.reduce(0,+),low=min(0.5,34*Double(max(away.count,home.count))/max(1,room))
+        let share=min(1-low,max(low,a+h==0 ? 0.5:Double(a)/Double(a+h)))
+        return fit(away,room*share)+fit(home,room*(1-share))
+    }
+    static func fit(_ points:[Int],_ room:Double)->[Double] {
         // Keep a quarter that just started wide enough to read.
         let least=min(34,room/Double(max(1,points.count)))
         let spare=max(0,room-least*Double(points.count)),total=Double(max(1,points.reduce(0,+)))
@@ -308,7 +327,7 @@ struct PointsBar:View {
         VStack(alignment:.leading,spacing:6){
             Text(title).tagText()
             GeometryReader{geo in
-                let widths=Self.widths(all,geo.size.width-Self.gap*Double(all.count-1))
+                let widths=Self.widths(away.points,home.points,geo.size.width-Self.gap*Double(all.count-1))
                 let meet=widths.prefix(away.points.count).reduce(0,+)+Self.gap*(Double(away.points.count)-0.5)
                 ZStack(alignment:.topLeading){
                     HStack(spacing:Self.gap){
