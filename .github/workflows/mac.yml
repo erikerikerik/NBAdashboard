@@ -1,7 +1,7 @@
 name: Mac
 on:
   push:
-    branches: [main, 'claude/**']
+    branches: [main, iphone-beta, 'claude/**']
   workflow_dispatch:
 permissions:
   contents: read

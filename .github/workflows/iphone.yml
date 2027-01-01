@@ -13,7 +13,8 @@ jobs:
     steps:
       - uses: actions/checkout@v5
       - name: Mac tests still pass
-        run: swift test -c release --skip testStaticGold --skip testCardRenders
+        # Intel runners crash when drawing pictures. mac.yml runs testScreens on Apple silicon.
+        run: swift test -c release --skip testScreens
       - name: Build for the simulator
         run: |
           xcodebuild -version
