@@ -292,19 +292,26 @@ func periodName(_ i:Int)->String {i<4 ? "Q\(i+1)":i==4 ? "OT":"OT\(i-3)"}
 struct ScoreLine:View {
     let a,h:Double
     let final:(a:Int,h:Int)?
+    // Position by margin, not share of points, which hardly moves. The middle is a tie and each end is a 30-point win.
+    static func place(_ a:Int,_ h:Int)->Double {0.5+Double(min(30,max(-30,a-h)))/60}
     var body:some View {
         VStack(alignment:.leading,spacing:6){
-            Text("PROJECTED SCORE").tagText()
+            HStack{
+                Text("PROJECTED SCORE").tagText()
+                Spacer()
+                Text("Middle = tied   •   Ends = 30+ point win").font(.caption).foregroundStyle(dim)
+            }
             GeometryReader{geo in
-                let whole=wholeScore(a,h),w=geo.size.width,meet=w*a/max(1,a+h)
+                let whole=wholeScore(a,h),w=geo.size.width,meet=w*Self.place(whole.a,whole.h)
                 ZStack(alignment:.topLeading){
-                    Text("\(whole.a) – \(whole.h)").font(.headline).fixedSize().position(x:meet,y:10)
+                    Text("\(whole.a) – \(whole.h)").font(.headline).fixedSize().position(x:min(w-60,max(60,meet)),y:10)
                     HStack(spacing:0){sky.frame(width:meet);lime}.frame(height:12).clipShape(Capsule()).offset(y:26)
+                    Rectangle().fill(ink.opacity(0.6)).frame(width:2,height:12).offset(x:w/2-1,y:26)
                     Rectangle().fill(.white).frame(width:2,height:18).offset(x:meet-1,y:23)
                     if let final {
-                        let landed=w*Double(final.a)/Double(max(1,final.a+final.h))
+                        let landed=min(w-3,max(3,w*Self.place(final.a,final.h)))
                         Capsule().fill(.orange).frame(width:5,height:26).overlay(Capsule().stroke(ink,lineWidth:1)).offset(x:landed-2.5,y:19)
-                        Text("Final  \(final.a) – \(final.h)").font(.headline).foregroundStyle(.orange).fixedSize().position(x:landed,y:58)
+                        Text("Final  \(final.a) – \(final.h)").font(.headline).foregroundStyle(.orange).fixedSize().position(x:min(w-75,max(75,landed)),y:58)
                     }
                 }
             }.frame(height:final==nil ? 42:68)

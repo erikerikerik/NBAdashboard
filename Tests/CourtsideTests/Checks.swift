@@ -34,6 +34,13 @@ final class Checks:XCTestCase {
         XCTAssertEqual(score(110,110),"110-110")
         XCTAssertEqual([0.436,0.564,0.003,0.998].map{chance($0)},["44%","56%","<1%",">99%"])
     }
+    func testScoreLine(){
+        XCTAssertEqual(ScoreLine.place(110,110),0.5)
+        XCTAssertEqual(ScoreLine.place(109,104),0.583,accuracy:0.001)
+        XCTAssertEqual(ScoreLine.place(115,93),0.867,accuracy:0.001)
+        XCTAssertEqual(ScoreLine.place(104,109),0.417,accuracy:0.001)
+        XCTAssertEqual(ScoreLine.place(90,140),0)
+    }
     func testOfficialCards()throws{
         XCTAssertEqual(CallTally.all.count,75)
         XCTAssertEqual(Set(CallTally.all.map{$0.name}).count,75)
@@ -73,6 +80,9 @@ final class Checks:XCTestCase {
         try shoot("score-line",VStack(spacing:20){
             ScoreLine(a:108.4,h:113.9,final:(123,114))
             ScoreLine(a:108.4,h:113.9,final:nil)
+            ScoreLine(a:109.4,h:104.4,final:(115,93))
+            ScoreLine(a:116,h:108,final:(116,111))
+            ScoreLine(a:112.1,h:112.4,final:(90,140))
         })
         let sample=Estimate(a:108,h:116,pace:100)
         s.picks=[("won",101,110),("lost",112,104),("open",nil,nil)].map{(id:String,a:Int?,h:Int?) in Saved(id:id,away:"MEM",home:"GS",mode:"All history",stampDate:Date(timeIntervalSince1970:1_798_000_000),day:20261226,estimate:sample,gold:false,actualA:a,actualH:h)}
