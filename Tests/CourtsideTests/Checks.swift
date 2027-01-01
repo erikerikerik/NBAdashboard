@@ -26,6 +26,14 @@ final class Checks:XCTestCase {
         XCTAssertEqual(pickedKey(slateDay(at("2026-12-27T17:00:00Z"),pacific),pacific),"20261227")
         XCTAssertEqual(pickedKey(at("2026-12-27T05:30:00Z"),pacific),"20261226")
     }
+    func testWholeNumbers(){
+        func score(_ a:Double,_ h:Double)->String {let s=wholeScore(a,h);return "\(s.a)-\(s.h)"}
+        XCTAssertEqual(score(111.5,113.6),"112-114")
+        XCTAssertEqual(score(112.4,112.1),"113-112")
+        XCTAssertEqual(score(112.1,112.4),"112-113")
+        XCTAssertEqual(score(110,110),"110-110")
+        XCTAssertEqual([0.436,0.564,0.003,0.998].map{chance($0)},["44%","56%","<1%",">99%"])
+    }
     func testOfficialCards()throws{
         XCTAssertEqual(CallTally.all.count,75)
         XCTAssertEqual(Set(CallTally.all.map{$0.name}).count,75)

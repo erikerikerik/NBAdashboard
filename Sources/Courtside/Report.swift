@@ -103,20 +103,21 @@ struct Report:View {
         let prior=s.model(g).map{s.prediction(g,$0)} ?? Estimate(a:110,h:110,pace:100)
         let p=Projection(prior,g,s.summary,live)
         let goldPick = !live && s.isGold(g)
+        let score=wholeScore(p.a,p.h)
         let odds=s.summary["pickcenter"].first
         let total=odds["overUnder"].val,spread=odds["spread"].val
         return VStack(spacing:11){
             HStack{
                 Text(live ? "LIVE PROJECTION":"PREGAME ESTIMATE").tagText()
                 Spacer()
-                Text("Total   "+num(p.a+p.h)+"    /    Margin   "+(p.a>p.h ? g.away.abbr:g.home.abbr)+" +"+num(abs(p.a-p.h))).bold()
+                Text("Total   \(score.a+score.h)    /    Margin   "+(score.a==score.h ? "Even":(score.a>score.h ? g.away.abbr:g.home.abbr)+" +\(abs(score.a-score.h))")).bold()
             }
             HStack{
-                Text(g.away.abbr+"   "+pct(p.win)).foregroundStyle(sky)
+                Text(g.away.abbr+"   "+chance(p.win)).foregroundStyle(sky)
                 Spacer()
-                Text(num(p.a)+"   –   "+num(p.h)).font(.largeTitle.bold())
+                Text("\(score.a)   –   \(score.h)").font(.largeTitle.bold())
                 Spacer()
-                Text(pct(1-p.win)+"   "+g.home.abbr).foregroundStyle(lime)
+                Text(chance(1-p.win)+"   "+g.home.abbr).foregroundStyle(lime)
             }.font(.title3.bold())
             HStack{Text("WIN CHANCE").tagText();Spacer()}
             GeometryReader{geo in
@@ -133,9 +134,9 @@ struct Report:View {
             }
             if total>0 {
                 HStack {
-                    Text("Over "+num(total)+"    "+pct(Projection.chance(p.a+p.h-total,18*p.sd)))
+                    Text("Over "+num(total)+"    "+chance(Projection.chance(p.a+p.h-total,18*p.sd)))
                     Spacer()
-                    if !odds["spread"].str.isEmpty {Text(g.home.abbr+String(format:" %+.1f",spread)+"    "+pct(Projection.chance(p.h-p.a+spread,13*p.sd)))}
+                    if !odds["spread"].str.isEmpty {Text(g.home.abbr+String(format:" %+.1f",spread)+"    "+chance(Projection.chance(p.h-p.a+spread,13*p.sd)))}
                     Spacer()
                     Text("ESPN lines  •  "+odds["provider"]["name"].str).foregroundStyle(dim)
                 }.font(.callout)
@@ -279,6 +280,14 @@ struct Report:View {
     }
 }
 
+// Games never finish level, so a rounded tie goes to the projected winner.
+func wholeScore(_ a:Double,_ h:Double)->(a:Int,h:Int) {
+    let x=Int(a.rounded()),y=Int(h.rounded())
+    if x != y || a==h {return (x,y)}
+    return a>h ? (x+1,y):(x,y+1)
+}
+// Whole percent. Never shows a certain result.
+func chance(_ p:Double)->String {p<0.01 ? "<1%":p>0.99 ? ">99%":"\(Int((100*p).rounded()))%"}
 func periodName(_ i:Int)->String {i<4 ? "Q\(i+1)":i==4 ? "OT":"OT\(i-3)"}
 struct ScoreLine:View {
     let a,h:Double
@@ -287,9 +296,9 @@ struct ScoreLine:View {
         VStack(alignment:.leading,spacing:6){
             Text("PROJECTED SCORE").tagText()
             GeometryReader{geo in
-                let w=geo.size.width,meet=w*a/max(1,a+h)
+                let whole=wholeScore(a,h),w=geo.size.width,meet=w*a/max(1,a+h)
                 ZStack(alignment:.topLeading){
-                    Text(num(a)+" – "+num(h)).font(.headline).fixedSize().position(x:meet,y:10)
+                    Text("\(whole.a) – \(whole.h)").font(.headline).fixedSize().position(x:meet,y:10)
                     HStack(spacing:0){sky.frame(width:meet);lime}.frame(height:12).clipShape(Capsule()).offset(y:26)
                     Rectangle().fill(.white).frame(width:2,height:18).offset(x:meet-1,y:23)
                     if let final {
@@ -300,6 +309,6 @@ struct ScoreLine:View {
                 }
             }.frame(height:final==nil ? 42:68)
         }.accessibilityElement(children:.ignore)
-        .accessibilityLabel("Projected score \(num(a)) to \(num(h))"+(final.map{". Final \($0.a) to \($0.h)"} ?? ""))
+        .accessibilityLabel("Projected score \(wholeScore(a,h).a) to \(wholeScore(a,h).h)"+(final.map{". Final \($0.a) to \($0.h)"} ?? ""))
     }
 }

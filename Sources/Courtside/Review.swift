@@ -87,7 +87,8 @@ struct PicksPage:View {
                         Text(p.correct.map{$0 ? "Win":"Loss"} ?? "Pending").bold().foregroundStyle(p.correct.map{$0 ? win:loss} ?? dim)
                     }
                     Text(p.mode+"   •   Saved "+p.stampDate.formatted()).foregroundStyle(dim)
-                    Text("\(num(p.estimate.a)) – \(num(p.estimate.h))   •   \(p.estimate.leader ? p.away:p.home) \(pct(p.estimate.confidence))")
+                    let score=wholeScore(p.estimate.a,p.estimate.h)
+                    Text("\(score.a) – \(score.h)   •   \(p.estimate.leader ? p.away:p.home) \(chance(p.estimate.confidence))")
                     if let a=p.actualA,let h=p.actualH {
                         Text("Final  \(a) – \(h)").foregroundStyle(.orange)
                         if let line=p.spread {Text("Home spread  "+num(line)+"   "+p.grade(p.estimate.h-p.estimate.a+line,Double(h-a)+line))}
