@@ -32,31 +32,72 @@ struct Report:View {
         }.monospacedDigit()
     }
     var scoreboard:some View {
-        VStack(alignment:.leading,spacing:10){
-            HStack{Text("SCOREBOARD").tagText();Spacer();Text(g.label).bold()}
-            ForEach([g.away,g.home],id:\.id){t in
-                HStack{
-                    Text(t.abbr).bold().frame(width:60,alignment:.leading)
-                    if actual {
-                        ForEach(t.quarters.indices,id:\.self){i in
-                            Text((i<4 ? "Q\(i+1)":"OT\(i-3)")+"  \(t.quarters[i])").frame(minWidth:54)
-                        }
-                    }
-                    Spacer()
-                    Text("\(t.score)").font(.title.bold())
-                }
+        VStack(alignment:.leading,spacing:14){
+            HStack{Text("SCOREBOARD").tagText();Spacer();Text(g.label).bold().foregroundStyle(g.state=="in" ? lime:.white)}
+            let periods=actual ? max(g.away.quarters.count,g.home.quarters.count):0
+            VStack(spacing:9){
+                HStack(spacing:0){
+                    Text("TEAM").frame(maxWidth:.infinity,alignment:.leading)
+                    ForEach(0..<periods,id:\.self){i in Text(periodName(i)).frame(width:62)}
+                    Text("TOTAL").frame(width:96,alignment:.trailing)
+                }.tagText()
+                Divider()
+                scoreRow(g.away,g.home,periods)
+                Divider()
+                scoreRow(g.home,g.away,periods)
             }
             if actual {
-                let playersAtRisk=[g.away,g.home].flatMap{players(s.summary,$0.id)}.filter{$0.fouls>=4}
-                if !playersAtRisk.isEmpty {
-                    Text("Foul watch    "+playersAtRisk.map{"\($0.name)  \($0.fouls) PF"}.joined(separator:"   •   ")).font(.callout)
+                HStack(alignment:.top,spacing:10){
+                    foulTile
+                    factTile("PACE",possessions(s.summary).map{num($0)} ?? "—","possessions per team, estimated")
+                    firstTile
+                }.fixedSize(horizontal:false,vertical:true)
+            }
+        }.card()
+    }
+    func scoreRow(_ t:Team,_ other:Team,_ periods:Int)->some View {
+        HStack(spacing:0){
+            Text(t.name).font(.title3.bold()).lineLimit(1).minimumScaleFactor(0.7).frame(maxWidth:.infinity,alignment:.leading)
+            ForEach(0..<periods,id:\.self){i in
+                let mine=i<t.quarters.count ? t.quarters[i]:0,theirs=i<other.quarters.count ? other.quarters[i]:0
+                Text("\(mine)").font(.title3.weight(mine>theirs ? .bold:.regular)).foregroundStyle(mine>theirs ? .white:dim).frame(width:62)
+            }
+            Text("\(t.score)").font(.title.bold()).foregroundStyle(t.score>=other.score ? .orange:dim).frame(width:96,alignment:.trailing)
+        }
+    }
+    func tile<V:View>(_ title:String,@ViewBuilder _ content:()->V)->some View {
+        VStack(alignment:.leading,spacing:8){Text(title).tagText();content()}
+            .padding(12).frame(maxWidth:.infinity,maxHeight:.infinity,alignment:.topLeading).background(ink,in:RoundedRectangle(cornerRadius:11))
+    }
+    func factTile(_ title:String,_ value:String,_ detail:String)->some View {
+        tile(title){
+            Text(value).font(.title2.bold())
+            Text(detail).font(.callout).foregroundStyle(dim)
+        }
+    }
+    var foulTile:some View {
+        let rows=[g.away,g.home].flatMap{t in players(s.summary,t.id).filter{$0.fouls>=4}.map{(team:t.abbr,line:$0)}}.sorted{$0.line.fouls>$1.line.fouls}
+        return tile("FOUL TROUBLE"){
+            if rows.isEmpty {Text("No one with 4 or more").foregroundStyle(dim)}
+            ForEach(rows,id:\.line.id){r in
+                HStack(spacing:8){
+                    Text(r.team).font(.callout).foregroundStyle(dim).frame(width:42,alignment:.leading)
+                    Text(r.line.name).lineLimit(1).minimumScaleFactor(0.7)
+                    Spacer(minLength:4)
+                    Text(r.line.fouls>=6 ? "Fouled out":"\(r.line.fouls) fouls").font(.callout.bold()).foregroundStyle(r.line.fouls>=6 ? loss:r.line.fouls==5 ? .orange:.white)
                 }
-                if let count=possessions(s.summary){Text("Estimated possessions played    "+num(count)+" per team")}
             }
-            if actual,let first=s.summary["plays"].list.first(where:{$0["scoringPlay"].yes && $0["scoreValue"].n>0}){
-                Text("First points   •   Q\(first["period"]["number"].n)  \(first["clock"]["displayValue"].str)   \(first["text"].str)")
-            }
-        }.foregroundStyle(actual ? .orange:lime).card()
+        }
+    }
+    var firstTile:some View {
+        let play=s.summary["plays"].list.first{$0["scoringPlay"].yes && $0["scoreValue"].n>0}
+        let team=[g.away,g.home].first{$0.id==play?["team"]["id"].str}?.abbr ?? ""
+        return tile("FIRST POINTS"){
+            if let play {
+                Text([team,periodName(play["period"]["number"].n-1),play["clock"]["displayValue"].str].filter{!$0.isEmpty}.joined(separator:"   ")).font(.title3.bold())
+                Text(play["text"].str).font(.callout).foregroundStyle(dim).fixedSize(horizontal:false,vertical:true)
+            } else {Text("Not reported").foregroundStyle(dim)}
+        }
     }
     func forecast(_ live:Bool)->some View {
         let prior=s.model(g).map{s.prediction(g,$0)} ?? Estimate(a:110,h:110,pace:100)
@@ -77,9 +118,17 @@ struct Report:View {
                 Spacer()
                 Text(pct(1-p.win)+"   "+g.home.abbr).foregroundStyle(lime)
             }.font(.title3.bold())
+            HStack{Text("WIN CHANCE").tagText();Spacer()}
             GeometryReader{geo in
                 ZStack(alignment:.leading){lime;sky.frame(width:geo.size.width*p.win)}.clipShape(Capsule())
             }.frame(height:9)
+            if !live {
+                PointsBar(title:"PREDICTED POINTS",away:(g.away.abbr,quarterSplit(p.a),sky),home:(g.home.abbr,quarterSplit(p.h),lime)).padding(.top,6)
+                if actual && !g.away.quarters.isEmpty && !g.home.quarters.isEmpty {
+                    PointsBar(title:g.state=="post" ? "ACTUAL POINTS":"ACTUAL POINTS SO FAR",away:(g.away.abbr,g.away.quarters,.orange),home:(g.home.abbr,g.home.quarters,ember))
+                }
+                Text("Predicted quarters divide the projected score by the league's usual scoring pattern. They are not separate forecasts.").font(.caption).foregroundStyle(dim).frame(maxWidth:.infinity,alignment:.leading)
+            }
             if goldPick {
                 Label("Gold  •  70%+ favorite  •  Both teams have played 4+ games",systemImage:"sparkles").foregroundStyle(gold).font(.caption.bold())
             }
@@ -231,5 +280,56 @@ struct Report:View {
             }
             Text("Reports may be incomplete. Recent appearances can include unavailable players.").font(.caption).foregroundStyle(dim)
         }.card()
+    }
+}
+
+func periodName(_ i:Int)->String {i<4 ? "Q\(i+1)":i==4 ? "OT":"OT\(i-3)"}
+// League scoring by quarter, 1,230 games in 2025–26. The model forecasts full games only.
+func quarterSplit(_ score:Double)->[Int] {
+    let parts=[0.2552,0.2502,0.2541,0.2405].map{$0*score}
+    var whole=parts.map{Int($0)}
+    // Hand out the leftover points so the quarters add up to the rounded score.
+    let order=parts.indices.sorted{parts[$0]-Double(whole[$0])>parts[$1]-Double(whole[$1])}
+    for i in order.prefix(max(0,Int(score.rounded())-whole.reduce(0,+))) {whole[i]+=1}
+    return whole
+}
+struct PointsBar:View {
+    let title:String
+    let away,home:(name:String,points:[Int],color:Color)
+    static let gap=3.0
+    static func widths(_ points:[Int],_ room:Double)->[Double] {
+        // Keep a quarter that just started wide enough to read.
+        let least=min(34,room/Double(max(1,points.count)))
+        let spare=max(0,room-least*Double(points.count)),total=Double(max(1,points.reduce(0,+)))
+        return points.map{least+spare*Double($0)/total}
+    }
+    var body:some View {
+        let all=away.points+home.points,a=away.points.reduce(0,+),h=home.points.reduce(0,+)
+        VStack(alignment:.leading,spacing:6){
+            Text(title).tagText()
+            GeometryReader{geo in
+                let widths=Self.widths(all,geo.size.width-Self.gap*Double(all.count-1))
+                let meet=widths.prefix(away.points.count).reduce(0,+)+Self.gap*(Double(away.points.count)-0.5)
+                ZStack(alignment:.topLeading){
+                    HStack(spacing:Self.gap){
+                        ForEach(all.indices,id:\.self){i in
+                            let left=i<away.points.count
+                            VStack(spacing:0){
+                                Text(periodName(left ? i:i-away.points.count)).font(.caption2.bold()).opacity(0.75)
+                                Text("\(all[i])").font(.headline)
+                            }.foregroundStyle(ink).frame(width:widths[i],height:40).background(left ? away.color:home.color)
+                        }
+                    }.clipShape(RoundedRectangle(cornerRadius:9))
+                    Rectangle().fill(.white).frame(width:2,height:48).offset(x:meet-1)
+                    HStack{
+                        Text(away.name).foregroundStyle(away.color)
+                        Spacer()
+                        Text(home.name).foregroundStyle(home.color)
+                    }.font(.headline).offset(y:48)
+                    Text("\(a) – \(h)").font(.title3.bold()).fixedSize().position(x:min(geo.size.width-90,max(90,meet)),y:60)
+                }
+            }.frame(height:72)
+        }.frame(maxWidth:.infinity,alignment:.leading)
+        .accessibilityElement(children:.ignore).accessibilityLabel("\(title). \(away.name) \(a), by quarter \(away.points.map(String.init).joined(separator:", ")). \(home.name) \(h), by quarter \(home.points.map(String.init).joined(separator:", "))")
     }
 }
