@@ -2,7 +2,6 @@ import SwiftUI
 
 let lime=Color(red:0.79,green:0.95,blue:0.39)
 let sky=Color(red:0.39,green:0.78,blue:1)
-let ember=Color(red:0.93,green:0.42,blue:0.22)
 let ink=Color(red:0.064,green:0.078,blue:0.10)
 let panel=Color(red:0.116,green:0.14,blue:0.175)
 let dim=Color(white:0.73)

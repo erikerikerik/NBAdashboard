@@ -26,15 +26,6 @@ final class Checks:XCTestCase {
         XCTAssertEqual(pickedKey(slateDay(at("2026-12-27T17:00:00Z"),pacific),pacific),"20261227")
         XCTAssertEqual(pickedKey(at("2026-12-27T05:30:00Z"),pacific),"20261226")
     }
-    func testPointsBar(){
-        let widths=PointsBar.widths([32,21,38,32],[25,28,30,31],700)
-        XCTAssertEqual(widths.reduce(0,+),700,accuracy:0.01)
-        XCTAssertEqual(widths.prefix(4).reduce(0,+),700*123/237,accuracy:0.01)
-        let early=PointsBar.widths([32,21,2],[25,28,0],700)
-        XCTAssertEqual(early.reduce(0,+),700,accuracy:0.01)
-        XCTAssertGreaterThanOrEqual(early.min()!,33.99)
-        XCTAssertEqual(PointsBar.widths([0],[3],700).reduce(0,+),700,accuracy:0.01)
-    }
     func testOfficialCards()throws{
         XCTAssertEqual(CallTally.all.count,75)
         XCTAssertEqual(Set(CallTally.all.map{$0.name}).count,75)
@@ -71,14 +62,9 @@ final class Checks:XCTestCase {
         try shoot("officials",OfficialPanel(s:s,g:g,printing:true))
         let last=try game("in",4,8)
         try shoot("range-last-seconds",Outlook(p:Projection(Estimate(a:112,h:114,pace:100),last,J(NSNull()),true),game:last,actual:false,live:true))
-        func points(_ name:String,_ a:[Int],_ h:[Int])->PointsBar {PointsBar(title:name,away:("DEN",a,.orange),home:("MIN",h,ember))}
-        try shoot("points",VStack(spacing:20){
+        try shoot("score-line",VStack(spacing:20){
             ScoreLine(a:108.4,h:113.9,final:(123,114))
             ScoreLine(a:108.4,h:113.9,final:nil)
-            points("FINAL",[32,21,38,32],[25,28,30,31])
-            points("DOUBLE OVERTIME",[32,21,38,32,10,12],[25,28,30,40,10,8])
-            points("THIRD QUARTER JUST STARTED",[32,21,2],[25,28,0])
-            points("OPENING BASKET",[0],[3])
         })
         let sample=Estimate(a:108,h:116,pace:100)
         s.picks=[("won",101,110),("lost",112,104),("open",nil,nil)].map{(id:String,a:Int?,h:Int?) in Saved(id:id,away:"MEM",home:"GS",mode:"All history",stampDate:Date(timeIntervalSince1970:1_798_000_000),day:20261226,estimate:sample,gold:false,actualA:a,actualH:h)}
