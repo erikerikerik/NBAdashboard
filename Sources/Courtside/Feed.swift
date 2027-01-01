@@ -22,6 +22,18 @@ func dayKey(_ date:Date)->String {
     f.dateFormat="yyyyMMdd"
     return f.string(from:date)
 }
+// A picked date is a calendar day on this Mac. Converting it to Eastern time would skip ahead a day in the evening out West.
+func pickedKey(_ date:Date,_ zone:TimeZone = .current)->String {
+    var c=Calendar(identifier:.gregorian);c.timeZone=zone
+    let d=c.dateComponents([.year,.month,.day],from:date)
+    return String(format:"%04d%02d%02d",d.year!,d.month!,d.day!)
+}
+// The NBA day rolls over at 5 a.m. Eastern, after the last West Coast final. Returns local noon.
+func slateDay(_ now:Date=Date(),_ zone:TimeZone = .current)->Date {
+    let key=Int(dayKey(now.addingTimeInterval(-5*3600))) ?? 0
+    var c=Calendar(identifier:.gregorian);c.timeZone=zone
+    return c.date(from:DateComponents(year:key/10000,month:key/100%100,day:key%100,hour:12)) ?? now
+}
 struct Team {
     let id,abbr,name:String
     let score:Int
@@ -120,7 +132,7 @@ actor Feed {
         return value
     }
     func games(_ date:Date) async throws->[Game]{
-        let board=try await get("scoreboard?dates="+dayKey(date))
+        let board=try await get("scoreboard?dates="+pickedKey(date))
         guard board["events"].raw is [Any] else{throw PlayError.bad("Schedule unavailable.")}
         return board["events"].list.compactMap(Game.init)
     }

@@ -81,7 +81,7 @@ struct Report:View {
                 ZStack(alignment:.leading){lime;sky.frame(width:geo.size.width*p.win)}.clipShape(Capsule())
             }.frame(height:9)
             if goldPick {
-                Label("Gold  •  Same 70%+ favorite in full and 3-season ratings  •  Adaptive agrees",systemImage:"sparkles").foregroundStyle(gold).font(.caption.bold())
+                Label("Gold  •  70%+ favorite  •  Both teams have played 4+ games",systemImage:"sparkles").foregroundStyle(gold).font(.caption.bold())
             }
             if live {
                 Text("Every \(g.interval)s   •   \(num(g.seconds*prior.pace/2880)) estimated possessions left per team   •   \(g.period>4 ? "Overtime":"Regulation")").foregroundStyle(dim)
@@ -98,7 +98,7 @@ struct Report:View {
         }.card().overlay {if goldPick {EmberBorder(id:g.id,printing:printing).id(g.id)}}
     }
     func breakdown(_ m:Panel)->some View {
-        let full=m.pick(.all,s.trial,s.refAdjust),recent=m.pick(.three,s.trial,s.refAdjust)
+        let full=m.pick(.all,s.trial,s.refAdjust),recent=m.pick(.adaptive,s.trial,s.refAdjust)
         let base=m.pick(s.mode,false,false)
         return VStack(alignment:.leading,spacing:9){
             HStack{
@@ -108,8 +108,8 @@ struct Report:View {
             }
             HStack{
                 Text(g.away.abbr+" win").bold()
-                Text("3 seasons   "+pct(recent.win))
-                Text("Full   "+pct(full.win))
+                Text("All history   "+pct(full.win))
+                Text("Adaptive   "+pct(recent.win))
                 Spacer()
                 Text(num(abs(full.win-recent.win)*100)+" pp gap")
                 if full.leader != recent.leader {Text("Different favorites").foregroundStyle(sky)}

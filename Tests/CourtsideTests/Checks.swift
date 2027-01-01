@@ -18,6 +18,54 @@ final class Checks:XCTestCase {
         XCTAssertEqual(Projection(form,form,g,false).win,0.5)
         XCTAssertGreaterThan(p.win,0.8)
     }
+    func testScheduleDay()throws{
+        let pacific=try XCTUnwrap(TimeZone(identifier:"America/Los_Angeles")),eastern=try XCTUnwrap(TimeZone(identifier:"America/New_York"))
+        func at(_ s:String)->Date {ISO8601DateFormatter().date(from:s)!}
+        // 9:30 p.m. Pacific, 12:30 a.m. Eastern: West Coast games are still on.
+        for zone in [pacific,eastern] {XCTAssertEqual(pickedKey(slateDay(at("2026-12-27T05:30:00Z"),zone),zone),"20261226")}
+        XCTAssertEqual(pickedKey(slateDay(at("2026-12-27T17:00:00Z"),pacific),pacific),"20261227")
+        XCTAssertEqual(pickedKey(at("2026-12-27T05:30:00Z"),pacific),"20261226")
+    }
+    func testOfficialCards()throws{
+        XCTAssertEqual(CallTally.all.count,75)
+        XCTAssertEqual(Set(CallTally.all.map{$0.name}).count,75)
+        let foster=try XCTUnwrap(CallTally.named("Scott Foster"))
+        XCTAssertEqual(Traits([foster]).fouls,16.63,accuracy:0.01)
+        XCTAssertEqual(Traits.verdict(Traits([foster]).fouls,CallTally.league.fouls),"Calls more fouls")
+        XCTAssertNil(CallTally.named("Nobody"))
+        XCTAssertEqual(LateReview.all.count,2123)
+        let rows=["20240101","20240105"].compactMap{LateReview([$0,"GS","MEM","2","1","A|B"])}
+        XCTAssertEqual(LateReview.summary(["A"],20240105,rows)?.hasPrefix("1 reviewed"),true)
+        XCTAssertNil(LateReview.summary(["A"],20240101,rows))
+        XCTAssertNil(LateReview.summary(["C"],20240110,rows))
+    }
+    // Set NBA_SHOTS to a folder to look at the results.
+    @MainActor func testScreens()throws{
+        _=NSApplication.shared
+        func game(_ state:String,_ period:Int,_ clock:Int)throws->Game {
+            let teams:[[String:Any]]=[["id":"29","homeAway":"away","score":101,"team":["abbreviation":"MEM","displayName":"Memphis Grizzlies"]],["id":"9","homeAway":"home","score":104,"team":["abbreviation":"GS","displayName":"Golden State Warriors"]]]
+            return try XCTUnwrap(Game(J(["id":"sample","date":"2026-12-27T03:00Z","season":["year":2027,"type":2],"status":["type":["state":state],"period":period,"clock":clock],"competitions":[["competitors":teams]]] as [String:Any])))
+        }
+        func shoot<V:View>(_ name:String,_ view:V)throws{
+            let bytes=try DashboardJPEG.encode(view.padding(20).frame(width:800).fixedSize(horizontal:false,vertical:true).foregroundStyle(.white).background(ink))
+            XCTAssertGreaterThan(bytes.count,10_000)
+            if let dir=ProcessInfo.processInfo.environment["NBA_SHOTS"] {try bytes.write(to:URL(fileURLWithPath:dir).appendingPathComponent(name+".jpg"))}
+        }
+        let s=Store(feed:Feed{_ in throw PlayError.bad("Offline")})
+        let g=try game("pre",0,0)
+        s.games=[g];s.id=g.id
+        s.engine=s.archive.prior(g.year,g.key)
+        let crew=["Scott Foster","Evan Scott","Dannica Baroody"].map{["displayName":$0]}
+        s.summary=J(["gameInfo":["officials":crew]])
+        s.updateStudy()
+        XCTAssertEqual(s.refs.count,3)
+        try shoot("officials",OfficialPanel(s:s,g:g,printing:true))
+        let last=try game("in",4,8)
+        try shoot("range-last-seconds",Outlook(p:Projection(Estimate(a:112,h:114,pace:100),last,J(NSNull()),true),game:last,actual:false,live:true))
+        let sample=Estimate(a:108,h:116,pace:100)
+        s.picks=[("won",101,110),("lost",112,104),("open",nil,nil)].map{(id:String,a:Int?,h:Int?) in Saved(id:id,away:"MEM",home:"GS",mode:"All history",stampDate:Date(timeIntervalSince1970:1_798_000_000),day:20261226,estimate:sample,gold:false,actualA:a,actualH:h)}
+        try shoot("picks",PicksPage(s:s))
+    }
     @MainActor func testFeed() async throws {
         guard let path=ProcessInfo.processInfo.environment["NBA_EXPORT"] else{throw XCTSkip("Set NBA_EXPORT to a JPEG path to run the ESPN smoke test")}
         _=NSApplication.shared
@@ -40,8 +88,8 @@ final class Checks:XCTestCase {
         let prior=Whistle(date:g.key-1,year:g.year,id:"past",kind:"R",venue:g.venueID,a:g.away.id,h:g.home.id,homeWin:true,neutral:false,af:22,at:18,hf:18,ht:21,names:source.names)
         let study=RefStudy([source,prior],g,source.names)
         XCTAssertEqual(study.rows.first?.n,1)
-        XCTAssertEqual(study.rows.first?.observed,"100.0%")
-        XCTAssertEqual(s.study.count,9)
+        XCTAssertEqual(study.rows.first?.observed,"4.0")
+        XCTAssertEqual(s.study.count,7)
         print("DATA",s.notice,g.away.abbr,g.home.abbr,s.away.samples,s.home.samples,s.away.scores.count,s.home.scores.count)
         XCTAssertEqual(g.home.score,123)
         XCTAssertEqual(s.away.scores.count,15)

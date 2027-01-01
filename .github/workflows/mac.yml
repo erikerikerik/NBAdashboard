@@ -1,0 +1,26 @@
+name: Mac
+on:
+  push:
+    branches: [main, 'claude/**']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  mac:
+    runs-on: macos-15
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v5
+      - name: Model checks and sample screens
+        run: |
+          mkdir -p shots
+          NBA_SHOTS="$PWD/shots" swift test -c release -Xswiftc -enable-testing
+      - name: App builds
+        run: ./script/build_and_run.sh --build
+      - name: Full dashboard from the ESPN feed
+        run: NBA_EXPORT="$PWD/shots/dashboard.jpg" swift test -c release -Xswiftc -enable-testing --filter testFeed
+      - uses: actions/upload-artifact@v5
+        if: always()
+        with:
+          name: shots
+          path: shots
