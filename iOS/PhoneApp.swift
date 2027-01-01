@@ -255,9 +255,9 @@ struct ReplayTab:View {
                     Text("Season").font(.headline)
                     Spacer()
                     Picker("Season",selection:$season){
-                        Text("Last 3 complete").tag(0)
+                        Text("Last 3 full").tag(0)
                         ForEach(s.archive.years,id:\.self){Text(seasonLabel($0)).tag($0)}
-                    }.labelsHidden()
+                    }.labelsHidden().fixedSize()
                 }.card()
                 if let sum {
                     VStack(alignment:.leading,spacing:10) {
