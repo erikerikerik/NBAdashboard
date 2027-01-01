@@ -118,7 +118,7 @@ struct OfficialPanel:View {
             Text("Inspecting a name leaves the forecast unchanged. The optional adjustment uses past home margins relative to expectations, with a 40-game minimum per official and a 1-point cap.").font(.caption).foregroundStyle(dim)
             Divider()
             HStack {
-                Text("OFFICIALS").tagText()
+                Text("CALL HABITS").tagText()
                 Spacer()
                 if !printing {
                     Picker("Inspect",selection:$s.inspect){
@@ -170,7 +170,7 @@ struct OfficialPanel:View {
                 let verdict=small ? "Small sample":Traits.verdict(t.fouls,avg.fouls)
                 let plain=small || verdict=="About average"
                 Text(verdict).font(.callout.bold()).foregroundStyle(plain ? .white:ink)
-                    .padding(.horizontal,9).padding(.vertical,4).background(plain ? Color.white.opacity(0.14):gold,in:Capsule())
+                    .padding(.horizontal,9).padding(.vertical,4).background(plain ? Color.white.opacity(0.14):.white,in:Capsule())
                 HStack{Text("\(c.games) GAMES");Spacer();Text("LEAGUE").frame(width:58,alignment:.trailing)}.tagText()
                 trait("Fouls per game",num(t.fouls),num(avg.fouls))
                 trait("Shooting fouls",pct(t.shooting),pct(avg.shooting))
