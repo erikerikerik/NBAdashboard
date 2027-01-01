@@ -10,7 +10,7 @@ struct PhoneRoot:View {
     @ObservedObject var s:Store
     @Environment(\.scenePhase) private var phase
     @AppStorage("lastSync") private var synced=0.0
-    @State private var opened=dayKey(Date())
+    @State private var opened=pickedKey(slateDay())
     @State private var tab=0
     @State private var path=[String]()
     var body:some View {
@@ -20,7 +20,7 @@ struct PhoneRoot:View {
             }.tabItem{Label("Games",systemImage:"basketball.fill")}.tag(0)
             NavigationStack {SavedPage(s:s)}.tabItem{Label("Saved picks",systemImage:"bookmark.fill")}.tag(1)
         }
-        .task(id:"\(dayKey(s.date))-\(s.revision)"){
+        .task(id:"\(pickedKey(s.date))-\(s.revision)"){
             s.games=[];s.engine=nil
             await s.load()
             #if DEBUG
@@ -31,8 +31,8 @@ struct PhoneRoot:View {
         }
         .task(id:phase){
             guard phase == .active else{return}
-            let today=dayKey(Date())
-            if today != opened {opened=today;s.date=Date()}
+            let today=pickedKey(slateDay())
+            if today != opened {opened=today;s.date=slateDay()}
             // Without newer results the game list and the game page disagree. Check at most every 12 hours.
             if Date().timeIntervalSince1970-synced>12*3600 {
                 await s.syncYear(s.archive.years.first ?? 2027)
@@ -50,7 +50,7 @@ struct GamesPage:View {
     @ObservedObject var s:Store
     var newest:Int {s.archive.rows.last?.date ?? 0}
     var stale:Bool {
-        guard let today=Int(dayKey(Date())) else{return false}
+        guard let today=Int(pickedKey(slateDay())) else{return false}
         return ordinal(today)-ordinal(newest)>3
     }
     var body:some View {
@@ -60,7 +60,7 @@ struct GamesPage:View {
                     Button {shift(-1)} label:{Image(systemName:"chevron.left").frame(width:44,height:44)}.accessibilityLabel("Previous day")
                     Spacer()
                     DatePicker("Date",selection:$s.date,displayedComponents:.date).labelsHidden()
-                    Button("Today"){s.date=Date()}.font(.subheadline.bold()).frame(minHeight:44)
+                    Button("Today"){s.date=slateDay()}.font(.subheadline.bold()).frame(minHeight:44)
                     Spacer()
                     Button {shift(1)} label:{Image(systemName:"chevron.right").frame(width:44,height:44)}.accessibilityLabel("Next day")
                 }.background(panel,in:RoundedRectangle(cornerRadius:14))
@@ -79,7 +79,7 @@ struct GamesPage:View {
             }.padding(16)
         }.background(ink).navigationTitle("Games").refreshable{await s.load()}
     }
-    func shift(_ n:Int){s.date=Calendar.current.date(byAdding:.day,value:n,to:s.date) ?? Date()}
+    func shift(_ n:Int){s.date=Calendar.current.date(byAdding:.day,value:n,to:s.date) ?? slateDay()}
 }
 struct WinBar:View {
     let away:Double
@@ -106,7 +106,7 @@ struct GameRow:View {
                 Spacer()
                 VStack(spacing:2) {
                     if g.state=="pre" {
-                        Text(p.map{"\(Int($0.a.rounded())) – \(Int($0.h.rounded()))"} ?? "—").font(.title2.bold())
+                        Text(p.map{let score=wholeScore($0.a,$0.h);return "\(score.a) – \(score.h)"} ?? "—").font(.title2.bold())
                         Text("Projected").font(.caption).foregroundStyle(dim)
                     } else {
                         Text("\(g.away.score) – \(g.home.score)").font(.title2.bold())
@@ -122,7 +122,7 @@ struct GameRow:View {
             .contentShape(Rectangle()).accessibilityElement(children:.combine)
     }
     func side(_ team:String,_ p:Double?,_ color:Color,_ edge:HorizontalAlignment)->some View {
-        VStack(alignment:edge,spacing:2){Text(team).font(.title3.bold());Text(p.map(pct) ?? "—").font(.subheadline.bold())}.foregroundStyle(color).frame(minWidth:66,alignment:edge == .leading ? .leading:.trailing)
+        VStack(alignment:edge,spacing:2){Text(team).font(.title3.bold());Text(p.map(chance) ?? "—").font(.subheadline.bold())}.foregroundStyle(color).frame(minWidth:66,alignment:edge == .leading ? .leading:.trailing)
     }
 }
 struct GamePage:View {
@@ -172,24 +172,26 @@ struct GamePage:View {
         }.monospacedDigit().card()
     }
     func forecast(_ g:Game,_ prior:Estimate,_ live:Bool)->some View {
-        let p=Projection(prior,g,s.summary,live),golden = !live && s.isGold(g)
+        let p=Projection(prior,g,s.summary,live),golden = !live && s.isGold(g),score=wholeScore(p.a,p.h)
         return VStack(alignment:.leading,spacing:12) {
-            HStack {Text(live ? "LIVE PROJECTION":"PROJECTED SCORE").tagText();Spacer();if !live && g.state=="pre" {Text(g.label).font(.caption).foregroundStyle(dim)}}
+            HStack {Text(live ? "LIVE PROJECTION":"PREGAME ESTIMATE").tagText();Spacer();if !live && g.state=="pre" {Text(g.label).font(.caption).foregroundStyle(dim)}}
             HStack {
                 team(g.away.abbr,p.win,sky)
                 Spacer()
-                Text("\(Int(p.a.rounded())) – \(Int(p.h.rounded()))").font(.system(.largeTitle,design:.rounded).bold()).minimumScaleFactor(0.6).lineLimit(1)
+                Text("\(score.a) – \(score.h)").font(.system(.largeTitle,design:.rounded).bold()).minimumScaleFactor(0.6).lineLimit(1)
                 Spacer()
                 team(g.home.abbr,1-p.win,lime)
             }
+            Text("WIN CHANCE").tagText()
             WinBar(away:p.win)
+            if !live {ScoreLine(a:p.a,h:p.h,final:g.state=="post" ? (g.away.score,g.home.score):nil).dynamicTypeSize(...DynamicTypeSize.xLarge).padding(.top,4)}
             if golden {
-                Label("Gold: \(prior.leader ? g.away.abbr:g.home.abbr) is 70%+ in the full and 3-season ratings, and Adaptive agrees.",systemImage:"sparkles").font(.caption.bold()).foregroundStyle(gold).fixedSize(horizontal:false,vertical:true)
+                Label("Gold: \(prior.leader ? g.away.abbr:g.home.abbr) is a 70%+ favorite and both teams have played 4+ games.",systemImage:"sparkles").font(.caption.bold()).foregroundStyle(gold).fixedSize(horizontal:false,vertical:true)
             }
         }.monospacedDigit().card().overlay{if golden {EmberBorder(id:g.id,printing:false).id(g.id)}}
     }
     func team(_ name:String,_ p:Double,_ color:Color)->some View {
-        VStack {Text(name).font(.title2.bold());Text(pct(p)).font(.headline)}.foregroundStyle(color).frame(minWidth:74)
+        VStack {Text(name).font(.title2.bold());Text(chance(p)).font(.headline)}.foregroundStyle(color).frame(minWidth:74)
     }
     @ViewBuilder func lines(_ g:Game,_ prior:Estimate)->some View {
         let odds=s.summary["pickcenter"].first,total=odds["overUnder"].val,spread=odds["spread"].val
@@ -206,7 +208,7 @@ struct GamePage:View {
         }
     }
     func line(_ label:String,_ pick:String,_ p:Double)->some View {
-        HStack {Text(label).foregroundStyle(dim);Spacer();Text(pick).bold();Text(pct(p)).foregroundStyle(dim).frame(minWidth:62,alignment:.trailing)}
+        HStack {Text(label).foregroundStyle(dim);Spacer();Text(pick).bold();Text(chance(p)).foregroundStyle(dim).frame(minWidth:62,alignment:.trailing)}
     }
     func injuries(_ g:Game)->some View {
         VStack(alignment:.leading,spacing:12) {
@@ -257,14 +259,15 @@ struct SavedPage:View {
         }.background(ink).navigationTitle("Saved picks")
     }
     func card(_ p:Saved)->some View {
-        VStack(alignment:.leading,spacing:9) {
+        let score=wholeScore(p.estimate.a,p.estimate.h)
+        return VStack(alignment:.leading,spacing:9) {
             HStack {
                 if p.gold {Image(systemName:"sparkles").foregroundStyle(gold).accessibilityLabel("Gold")}
                 Text(p.away+" at "+p.home).font(.headline)
                 Spacer()
                 Text(p.correct.map{$0 ? "Win":"Loss"} ?? "Open").bold().foregroundStyle(lime)
             }
-            HStack {Text("Pick: "+(p.estimate.leader ? p.away:p.home)+" "+pct(p.estimate.confidence));Spacer();Text("Projected \(Int(p.estimate.a.rounded())) – \(Int(p.estimate.h.rounded()))").foregroundStyle(dim)}.font(.subheadline)
+            HStack {Text("Pick: "+(p.estimate.leader ? p.away:p.home)+" "+chance(p.estimate.confidence));Spacer();Text("Projected \(score.a) – \(score.h)").foregroundStyle(dim)}.font(.subheadline)
             if let a=p.actualA,let h=p.actualH {
                 Text("Final \(a) – \(h)").foregroundStyle(.orange)
             } else {

@@ -45,7 +45,7 @@ extension View {
     @Published var syncText=""
     @Published var loaded=""
     var locked=false
-    @Published var date=Date()
+    @Published var date=slateDay()
     @Published var games=[Game]()
     @Published var id=""
     @Published var live=false

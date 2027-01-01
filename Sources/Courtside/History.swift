@@ -1,8 +1,8 @@
 import Foundation
 
 enum WindowMode:String,CaseIterable,Codable {
-    case current="Current season",three="Last 3 seasons",five="Last 5 seasons",ten="Last 10 seasons",all="All history",adaptive="Adaptive"
-    var span:Int {switch self {case .current:return 1;case .three:return 3;case .five:return 5;case .ten:return 10;default:return 100}}
+    case current="Current season",all="All history",adaptive="Adaptive"
+    var span:Int {self == .current ? 1:100}
 }
 func seasonLabel(_ year:Int)->String {"\(year-1)–\(String(year).suffix(2))"}
 func stamp(_ value:String)->Date? {ISO8601DateFormatter().date(from:value.count==17 ? value.replacingOccurrences(of:"Z",with:":00Z"):value)}
@@ -92,12 +92,11 @@ struct Panel {
         let f=pick(mode,exp,refs)
         guard ready,f.confidence>=0.7 else{return false}
         if refs && (!golden(mode,false,false) || f.leader != pick(mode,false,false).leader) {return false}
-        for m in [mode,.all,.three] {
+        // Adaptive alone is overconfident at 70%, so All history must agree in every mode.
+        return [mode,.all].allSatisfy{m in
             let p=pick(m,false,refs)
-            if p.confidence<0.7 || p.leader != f.leader{return false}
+            return p.confidence>=0.7 && p.leader==f.leader
         }
-        let adaptive=pick(.adaptive,false,refs)
-        return adaptive.win != 0.5 && adaptive.leader==f.leader
     }
 }
 struct Review {
