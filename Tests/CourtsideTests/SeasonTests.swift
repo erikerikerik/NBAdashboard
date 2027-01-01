@@ -26,6 +26,16 @@ final class SeasonTests:XCTestCase {
             }
         }
     }
+    func testReplaySummary(){
+        let sum=ReplaySummary(Self.archive.replay([2024,2025,2026]),.all)
+        XCTAssertEqual([sum.games,sum.all.n,sum.all.hits],[3690,3690,2461])
+        XCTAssertEqual([sum.gold.n,sum.gold.hits],[1390,1107])
+        XCTAssertEqual(sum.byChance.reduce(0){$0+$1.n},sum.all.n)
+        XCTAssertEqual(sum.byChance.reduce(0){$0+$1.hits},sum.all.hits)
+        XCTAssertEqual(sum.byChance[2].n+sum.byChance[3].n,1435)
+        XCTAssertEqual(sum.byHistory[.all]?.hits,sum.all.hits)
+        print("BANDS",sum.byChance.map{"\($0.hits)/\($0.n) \($0.rate)"})
+    }
     func testDayBoundary()throws{
         let row=Self.archive.rows.last!
         let full=Self.archive.prior(row.season,row.date)

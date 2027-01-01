@@ -111,6 +111,22 @@ struct Review {
     var rate:String {n==0 ? "—":pct(Double(hits)/Double(n))}
     var brier:String {n==0 ? "—":String(format:"%.4f",errors/Double(n))}
 }
+struct ReplaySummary {
+    static let bands=["50–59%","60–69%","70–79%","80% and up"]
+    var games=0,all=Review(),gold=Review()
+    var byChance=Array(repeating:Review(),count:4)
+    var byHistory=[WindowMode:Review]()
+    init(_ rows:[(Panel,ResultRow)],_ mode:WindowMode){
+        games=rows.count
+        for (m,r) in rows {
+            let p=m.pick(mode,false,false)
+            all.add(p,r)
+            if m.golden(mode,false,false){gold.add(p,r)}
+            byChance[p.confidence<0.6 ? 0:p.confidence<0.7 ? 1:p.confidence<0.8 ? 2:3].add(p,r)
+            for other in WindowMode.allCases {byHistory[other,default:Review()].add(m.pick(other,false,false),r)}
+        }
+    }
+}
 struct SeasonEngine {
     var states=[WindowMode:Ratings]()
     var refs=[String:(Int,Double)]()

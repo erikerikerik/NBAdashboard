@@ -27,7 +27,7 @@ jobs:
           ID=$(xcrun simctl list devices available -j | python3 -c "import json,sys;d=json.load(sys.stdin)['devices'];print([x['udid'] for k in sorted(d) if 'iOS' in k for x in d[k] if x['name'].startswith('iPhone')][-1])")
           xcrun simctl boot $ID; xcrun simctl bootstatus $ID
           xcrun simctl install $ID build/Build/Products/Debug-iphonesimulator/FieldlineNBA.app
-          for page in games game saved; do
+          for page in games game replay saved; do
             xcrun simctl launch --terminate-running-process $ID com.erikerikerik.fieldline.nba -shot $page
             sleep 45
             xcrun simctl io $ID screenshot shots/$page.png

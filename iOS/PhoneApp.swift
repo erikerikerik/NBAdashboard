@@ -18,6 +18,7 @@ struct PhoneRoot:View {
             NavigationStack(path:$path) {
                 GamesPage(s:s).navigationDestination(for:String.self){GamePage(s:s,id:$0)}
             }.tabItem{Label("Games",systemImage:"basketball.fill")}.tag(0)
+            NavigationStack {ReplayTab(s:s)}.tabItem{Label("Season replay",systemImage:"chart.bar.fill")}.tag(2)
             NavigationStack {SavedPage(s:s)}.tabItem{Label("Saved picks",systemImage:"bookmark.fill")}.tag(1)
         }
         .task(id:"\(pickedKey(s.date))-\(s.revision)"){
@@ -26,6 +27,7 @@ struct PhoneRoot:View {
             #if DEBUG
             let shot=UserDefaults.standard.string(forKey:"shot")
             if shot=="saved" {tab=1}
+            if shot=="replay" {tab=2}
             if shot=="game",path.isEmpty,let g=s.game {path=[g.id]}
             #endif
         }
@@ -240,6 +242,69 @@ struct GamePage:View {
                 Toggle("Playing",isOn:Binding(get:{!s.missing(player)},set:{s.absent[player] = !$0})).labelsHidden().tint(lime)
             }
         }.font(.subheadline)
+    }
+}
+struct ReplayTab:View {
+    @ObservedObject var s:Store
+    @State private var season=0
+    @State private var sum:ReplaySummary?
+    var body:some View {
+        ScrollView {
+            VStack(alignment:.leading,spacing:14) {
+                HStack {
+                    Text("Season").font(.headline)
+                    Spacer()
+                    Picker("Season",selection:$season){
+                        Text("Last 3 complete").tag(0)
+                        ForEach(s.archive.years,id:\.self){Text(seasonLabel($0)).tag($0)}
+                    }.labelsHidden()
+                }.card()
+                if let sum {
+                    VStack(alignment:.leading,spacing:10) {
+                        Text("PICKED THE WINNER").tagText()
+                        big(sum.all,.white)
+                        Text("Every regular-season game, using only results from before that day.").font(.caption).foregroundStyle(dim)
+                    }.card()
+                    VStack(alignment:.leading,spacing:10) {
+                        Label("GOLD PICKS",systemImage:"sparkles").font(.caption.bold()).tracking(1.1).foregroundStyle(gold)
+                        big(sum.gold,gold)
+                        Text("Favorites at 70% or more, once both teams have played 4 games.").font(.caption).foregroundStyle(dim)
+                    }.card()
+                    VStack(alignment:.leading,spacing:14) {
+                        Text("WHEN THE APP SAID…").tagText()
+                        ForEach(ReplaySummary.bands.indices,id:\.self){i in row(ReplaySummary.bands[i],sum.byChance[i])}
+                        Text("If the forecasts are honest, each result lands in or near its range.").font(.caption).foregroundStyle(dim)
+                    }.card()
+                    VStack(alignment:.leading,spacing:14) {
+                        Text("BY TEAM HISTORY USED").tagText()
+                        ForEach(WindowMode.allCases,id:\.self){row($0.rawValue+($0==s.mode ? " (this app)":""),sum.byHistory[$0] ?? Review())}
+                    }.card()
+                    Text("This looks back at past games. It does not promise future results.").font(.caption).foregroundStyle(dim)
+                } else {ProgressView("Replaying past games…").frame(maxWidth:.infinity).padding(.top,40)}
+            }.padding(16)
+        }.background(ink).navigationTitle("Season replay")
+        .task(id:"\(season)-\(s.mode.rawValue)-\(s.archive.rows.count)"){
+            sum=nil
+            let archive=s.archive,mode=s.mode,end=(archive.years.first ?? 2027)-1
+            let years=season==0 ? Array((end-2)...end):[season]
+            let result=await Task.detached{ReplaySummary(archive.replay(years),mode)}.value
+            if !Task.isCancelled {sum=result}
+        }
+    }
+    func rate(_ v:Review)->String {v.n==0 ? "—":"\(Int((100*Double(v.hits)/Double(v.n)).rounded()))%"}
+    func big(_ v:Review,_ color:Color)->some View {
+        HStack(alignment:.firstTextBaseline) {
+            Text(rate(v)).font(.system(.largeTitle,design:.rounded).bold()).foregroundStyle(color)
+            Spacer()
+            Text("\(v.hits) right of \(v.n)").font(.subheadline).foregroundStyle(dim)
+        }.monospacedDigit().accessibilityElement(children:.combine)
+    }
+    func row(_ label:String,_ v:Review)->some View {
+        HStack {
+            VStack(alignment:.leading,spacing:2){Text(label).bold();Text("\(v.hits) right of \(v.n)").font(.caption).foregroundStyle(dim)}
+            Spacer()
+            Text(rate(v)+" right").bold()
+        }.font(.subheadline).monospacedDigit().accessibilityElement(children:.combine)
     }
 }
 struct SavedPage:View {

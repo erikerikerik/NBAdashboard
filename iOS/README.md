@@ -2,7 +2,7 @@
 
 The iPhone app shares the forecast code in ../Sources/Courtside with the Mac app. Only PhoneApp.swift is iPhone-specific. It needs iOS 17 or later.
 
-It has games, a game page with live scores, and saved picks. Player trends, season replay, referee comparisons and JPEG export stay on the Mac. Picks do not sync between devices.
+It has games, a game page with live scores, season replay and saved picks. Player trends, the replay comparison for referees and schedule load, referee comparisons and JPEG export stay on the Mac. Picks do not sync between devices.
 
 ## Put it on TestFlight
 
